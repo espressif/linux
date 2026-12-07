@@ -37,7 +37,12 @@ SECTIONS
 	}
 	__exittext_end = .;
 
-	.text : {
+	/*
+	 * TEXT_TEXT aligns to PAGE_SIZE internally; align .text too so
+	 * relaxing earlier sections does not shift internal offsets.
+	 */
+	. = ALIGN(PAGE_SIZE);
+	.text : ALIGN(PAGE_SIZE) {
 		_text = .;
 		_stext = .;
 		TEXT_TEXT
