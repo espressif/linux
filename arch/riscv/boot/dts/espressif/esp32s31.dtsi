@@ -369,6 +369,9 @@
 			phys = <&usb_phy>;
 			phy-names = "usb2-phy";
 			dr_mode = "host";
+			g-rx-fifo-size = <256>;
+			g-np-tx-fifo-size = <64>;
+			g-tx-fifo-size = <128 128 64 64 64 64 64>;
 			dma-noncoherent;
 			status = "disabled";
 		};
