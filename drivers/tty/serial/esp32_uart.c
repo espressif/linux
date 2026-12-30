@@ -86,6 +86,8 @@
 #define ESP32S3_UART_RX_SCLK_EN			BIT(25)
 #define ESP32S3_UART_TX_RST_CORE		BIT(26)
 #define ESP32S3_UART_RX_RST_CORE		BIT(27)
+#define ESP32S31_UART_SW_RTS			BIT(21)
+#define ESP32S31_UART_LOOPBACK			BIT(12)
 
 /* ESP32-S3+ keeps CLKDIV/CONF0/CONF1 in the APB clock domain; writes only take
  * effect in the UART core after pulsing REG_UPDATE and waiting for it to clear.
@@ -111,6 +113,9 @@ struct esp32_uart_variant {
 	u32 txfifo_cnt_mask;
 	u32 txfifo_empty_thrhd_shift;
 	u32 rx_flow_en;
+	u32 sw_rts;
+	u32 sw_dtr;
+	u32 loopback;
 	const char *type;
 	bool has_clkconf;
 };
@@ -121,6 +126,9 @@ static const struct esp32_uart_variant esp32_variant = {
 	.txfifo_cnt_mask = ESP32_UART_TXFIFO_CNT,
 	.txfifo_empty_thrhd_shift = ESP32_UART_TXFIFO_EMPTY_THRHD_SHIFT,
 	.rx_flow_en = ESP32_UART_RX_FLOW_EN,
+	.sw_rts = UART_SW_RTS,
+	.sw_dtr = UART_SW_DTR,
+	.loopback = UART_LOOPBACK,
 	.type = "ESP32 UART",
 };
 
@@ -130,7 +138,23 @@ static const struct esp32_uart_variant esp32s3_variant = {
 	.txfifo_cnt_mask = ESP32S3_UART_TXFIFO_CNT,
 	.txfifo_empty_thrhd_shift = ESP32S3_UART_TXFIFO_EMPTY_THRHD_SHIFT,
 	.rx_flow_en = ESP32S3_UART_RX_FLOW_EN,
+	.sw_rts = UART_SW_RTS,
+	.sw_dtr = UART_SW_DTR,
+	.loopback = UART_LOOPBACK,
 	.type = "ESP32S3 UART",
+	.has_clkconf = true,
+};
+
+static const struct esp32_uart_variant esp32s31_variant = {
+	.clkdiv_mask = ESP32S3_UART_CLKDIV,
+	.rxfifo_cnt_mask = ESP32S3_UART_RXFIFO_CNT,
+	.txfifo_cnt_mask = ESP32S3_UART_TXFIFO_CNT,
+	.txfifo_empty_thrhd_shift = ESP32S3_UART_TXFIFO_EMPTY_THRHD_SHIFT,
+	.rx_flow_en = ESP32S3_UART_RX_FLOW_EN,
+	.sw_rts = ESP32S31_UART_SW_RTS,
+	.sw_dtr = 0,
+	.loopback = ESP32S31_UART_LOOPBACK,
+	.type = "ESP32S31 UART",
 	.has_clkconf = true,
 };
 
@@ -141,6 +165,9 @@ static const struct of_device_id esp32_uart_dt_ids[] = {
 	}, {
 		.compatible = "esp,esp32s3-uart",
 		.data = &esp32s3_variant,
+	}, {
+		.compatible = "esp,esp32s31-uart",
+		.data = &esp32s31_variant,
 	}, { /* sentinel */ }
 };
 MODULE_DEVICE_TABLE(of, esp32_uart_dt_ids);
@@ -197,20 +224,21 @@ static unsigned int esp32_uart_tx_empty(struct uart_port *port)
 
 static void esp32_uart_set_mctrl(struct uart_port *port, unsigned int mctrl)
 {
+	const struct esp32_uart_variant *variant = port_variant(port);
 	u32 conf0 = esp32_uart_read(port, UART_CONF0_REG);
 
-	conf0 &= ~(UART_LOOPBACK |
-		   UART_SW_RTS | UART_RTS_INV |
-		   UART_SW_DTR | UART_DTR_INV);
+	conf0 &= ~(variant->loopback |
+		   variant->sw_rts | variant->sw_dtr);
 
 	if (mctrl & TIOCM_RTS)
-		conf0 |= UART_SW_RTS;
+		conf0 |= variant->sw_rts;
 	if (mctrl & TIOCM_DTR)
-		conf0 |= UART_SW_DTR;
+		conf0 |= variant->sw_dtr;
 	if (mctrl & TIOCM_LOOP)
-		conf0 |= UART_LOOPBACK;
+		conf0 |= variant->loopback;
 
 	esp32_uart_write(port, UART_CONF0_REG, conf0);
+	esp32_uart_sync_regs(port);
 }
 
 static unsigned int esp32_uart_get_mctrl(struct uart_port *port)
@@ -726,6 +754,17 @@ static int __init esp32s3_uart_early_console_setup(struct earlycon_device *devic
 
 OF_EARLYCON_DECLARE(esp32s3uart, "esp,esp32s3-uart",
 		    esp32s3_uart_early_console_setup);
+
+static int __init esp32s31_uart_early_console_setup(struct earlycon_device *device,
+						    const char *options)
+{
+	device->port.private_data = (void *)&esp32s31_variant;
+
+	return esp32xx_uart_early_console_setup(device, options);
+}
+
+OF_EARLYCON_DECLARE(esp32s31uart, "esp,esp32s31-uart",
+		    esp32s31_uart_early_console_setup);
 
 static struct uart_driver esp32_uart_reg = {
 	.owner		= THIS_MODULE,
